@@ -135,10 +135,11 @@
 (require 'hy-pairs)
 (require 'hy-app)
 (require 'hy-search)
-(require 'hy-todays-pop)
+;; (require 'hy-todays-pop)
 (require 'hy-keys)
 
 (autoload 'hy/radio-play "hy-radio-direct" "라디오 실행 함수" t)
+
 
 ;; =======================================
 ;;; MacOS keyboard
@@ -222,7 +223,7 @@
    ("M-;"      . comment-line)
    ("C-a"      . hy/smart-beginning-of-line)
    ("C-g"      . hy/keyboard-quit-dwim)
-   ("C-z"      . hy/select-current-line)
+   ;; ("C-z"      . hy/select-current-line)
    ;; Ctrl + 마우스 휠/스크롤 & 트랙패드 핀치(확대/축소) 비활성화
    ("<C-wheel-up>"   . ignore)
    ("<C-wheel-down>" . ignore)

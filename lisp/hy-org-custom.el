@@ -43,6 +43,10 @@
 (defvar hy/f-money   (expand-file-name "aMoney.org"   hy/org-person-dir))
 
 
+(defvar hy/f-remark (expand-file-name "reading-remarks.org" org-directory)
+  "Central Org file for org-remark reading notes.")
+
+
 (defvar hy/pngpaste-bin
   (or (executable-find "pngpaste") "/opt/homebrew/bin/pngpaste")
   "pngpaste executable path.")
@@ -286,7 +290,7 @@
   (org-startup-indented                t)
   (org-startup-folded                  t)
   (org-adapt-indentation               nil)
-  (org-edit-src-content-indentation    0)
+  (org-src-content-indentation         0)                 ;31.1
   (org-image-actual-width              400)
   (org-startup-with-drawer             t)
   (org-log-into-drawer                 t)
@@ -372,6 +376,75 @@
         org-appear-autolinks       t
         org-appear-autosubmarkers  t
         org-appear-delay           0.2))
+
+
+;; org-remark START ---
+(defun hy/org-remark-ensure ()
+  "org-remark를 필요할 때 로드하고, 현재 버퍼에서 활성화.
+이미 주석이 달린 문서의 하이라이트를 불러올 때도 사용."
+  (interactive)
+  (require 'org-remark)
+  (unless org-remark-global-tracking-mode
+    (org-remark-global-tracking-mode 1))
+  (unless org-remark-mode
+    (org-remark-mode 1)))
+
+(defun hy/org-remark-dwim (beg end)
+  "영역이 있으면 하이라이트 후 주석 창 열고,
+하이라이트 위라면 해당 주석을 연다."
+  (interactive (if (use-region-p)
+                   (list (region-beginning) (region-end))
+                 (list nil nil)))
+  (hy/org-remark-ensure)
+  (cond
+   (beg
+    (org-remark-mark-remark beg end)
+    (org-remark-open beg))
+   ((seq-some (lambda (o) (overlay-get o 'org-remark-id))
+              (overlays-at (point)))
+    (org-remark-open (point)))
+   (t (user-error "영역을 선택하거나 하이라이트 위에서 실행하세요"))))
+
+(defun hy/org-remark-notes-file ()
+  "독서 주석 파일을 연다."
+  (interactive)
+  (find-file hy/f-remark))
+
+(use-package org-remark
+  :ensure t
+  :defer t
+  :commands (org-remark-mode org-remark-global-tracking-mode
+             org-remark-open org-remark-view-next org-remark-view-prev
+             org-remark-remove org-remark-toggle)
+  :config
+  (let ((remark-dir (file-name-directory hy/f-remark)))
+    (unless (file-directory-p remark-dir)
+      (make-directory remark-dir t)))
+  (setq org-remark-notes-file-name hy/f-remark
+        org-remark-notes-buffer-name "*reading-remarks*"
+        org-remark-notes-display-buffer-action
+        '((display-buffer-in-side-window)
+          (side . right)
+          (slot . 1)
+          (window-width . 0.35)))
+  (org-remark-create "remark"
+                     '(:underline (:color "firebrick" :style wave))
+                     '(org-remark-category "remark")))
+
+(defvar-keymap hy/org-remark-map
+  :doc "org-remark 독서 주석 키맵"
+  "r" #'hy/org-remark-dwim      ; 주석 달기 / 열기
+  "s" #'hy/org-remark-ensure    ; 기존 하이라이트 불러오기
+  "o" #'org-remark-open
+  "n" #'org-remark-view-next
+  "p" #'org-remark-view-prev
+  "d" #'org-remark-remove
+  "t" #'org-remark-toggle
+  "f" #'hy/org-remark-notes-file)
+
+(with-eval-after-load 'org
+  (keymap-set org-mode-map "C-c r" hy/org-remark-map))
+;; org-remark END ---
 
 
 (use-package ox-latex

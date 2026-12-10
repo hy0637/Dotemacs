@@ -51,12 +51,13 @@
   ("w" "whitespace-dwim"      #'hy/tidy-whitespace-dwim))
 
 (hy/defkeymap hy-org-prefix-map "ORG"
+  ("b" "mark-current-Body"    #'hy/org-mark-current-body-only)
   ("d" "insert-Drawer"        #'hy/org-insert-drawer-custom)
   ("e" "toggle-emphasis"      #'hy/org-toggle-emphasis-markers)
   ("i" "insert Img"           #'hy/org-insert-image)
   ("I" "insert Img manual"    #'hy/org-insert-image-manual)
-  ("l" "insert-Link-dwim"     #'hy/org-insert-link-dwim)
-  ("m" "Mark-current-body"    #'hy/org-mark-current-body-only))
+  ("r" "Remark-dwim"          #'hy/org-remark-dwim)
+  ("l" "insert-Link-dwim"     #'hy/org-insert-link-dwim))
   
 (hy/defkeymap hy-search-prefix-map "Search"
   ("g" "Grep"                 #'consult-grep)
