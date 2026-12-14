@@ -111,5 +111,24 @@
   (denote-menu-bar-mode -1))
 
 
+;; ======================================
+;;; gptel
+;; ======================================
+(use-package gptel
+  :ensure t
+  :init
+  (setq gptel-default-mode 'org-mode)
+  :config
+  (let ((gemini-backend
+         (gptel-make-gemini "Gemini"
+           :key (lambda ()
+                  (auth-source-pick-first-password
+                   :host "generativelanguage.googleapis.com"
+                   :user "gemini"))
+           :stream t)))
+    (setq gptel-backend gemini-backend
+          gptel-model 'gemini-3.5-flash-lite)))
+
+
 (provide 'hy-app)
 ;;; hy-app.el ends here

@@ -44,7 +44,7 @@
   ("%" "Replace"              #'query-replace))
 
 (hy/defkeymap hy-finishing-prefix-map "Finishing"
-  ("c" "Spell check"          #'hy/org-korean-spellcheck-region)
+  ("c" "Spell check"          #'hy/spellcheck-region)
   ("q" "normalize Quotes"     #'hy/normalize-quotes)
   ("p" "Pairs wrap"           #'hy/pair-pairs-wrap)
   ("P" "Pairs Manage"         #'hy/pair-manage)

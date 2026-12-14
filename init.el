@@ -135,7 +135,7 @@
 (require 'hy-pairs)
 (require 'hy-app)
 (require 'hy-search)
-;; (require 'hy-todays-pop)
+(require 'hy-todays-pop)
 (require 'hy-keys)
 
 (autoload 'hy/radio-play "hy-radio-direct" "라디오 실행 함수" t)
