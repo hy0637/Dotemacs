@@ -1,7 +1,7 @@
 ;;; -*- lexical-binding: t; -*-
 ;; .emacs.d/lisp/hy-win-useful.el
 ;;
-;;; ver 20260811
+;;; ver 20261214
 ;;
 ;;
 
@@ -25,7 +25,7 @@ excluding the Dock and Menu bar."
    [← / j] 왼쪽  [→ / l] 오른쪽     [s] 사이드바 토글
          [↓ / m] 중앙 2/3           [r] 창 크기 조절 모드(Resize)"
   (interactive)
-  (message "프레임 제어: [←/j]왼쪽 [→/l]오른쪽 [↓/m]중앙 [↑/i]전체 | [s]사이드바 [r]리사이즈 (종료: 다른키)")
+  (message "프레임 제어: [←/j]왼쪽 [→/l]오른쪽 [↓/m]중앙 [↑/i]전체 | [s]사이드바 [r]리사이즈")
   (set-transient-map
    (let ((map (make-sparse-keymap))
          (area (hy/get-display-workarea)))
@@ -34,20 +34,32 @@ excluding the Dock and Menu bar."
             (width  (nth 2 area))
             (height (nth 3 area))
             (half-w (/ width 2))
-            
-            ;; 스냅 함수들
-            (snap-left   (lambda () (interactive) (set-frame-position nil x y) (set-frame-size nil half-w height t) (hy/tile-frame-dwim)))
-            (snap-right  (lambda () (interactive) (set-frame-position nil (+ x half-w) y) (set-frame-size nil half-w height t) (hy/tile-frame-dwim)))
-            (snap-center (lambda () (interactive) (let ((w (/ (* width 2) 3))) (set-frame-position nil (+ x (/ (- width w) 2)) y) (set-frame-size nil w height t)) (hy/tile-frame-dwim)))
-            (snap-full   (lambda () (interactive) (toggle-frame-fullscreen) (hy/tile-frame-dwim)))
-            
-            ;; 추가 동작 함수들
+
+            ;; 한 번 동작 후 종료
+            (snap-left   (lambda () (interactive)
+                           (set-frame-position nil x y)
+                           (set-frame-size nil half-w height t)
+                           (message nil)))
+            (snap-right  (lambda () (interactive)
+                           (set-frame-position nil (+ x half-w) y)
+                           (set-frame-size nil half-w height t)
+                           (message nil)))
+            (snap-center (lambda () (interactive)
+                           (let ((w (/ (* width 2) 3)))
+                             (set-frame-position nil (+ x (/ (- width w) 2)) y)
+                             (set-frame-size nil w height t))
+                           (message nil)))
+            (snap-full   (lambda () (interactive)
+                           (toggle-frame-fullscreen)
+                           (message nil)))
+
+            ;; 사이드바 토글도 한 번 동작 후 종료
             (action-sidebar (lambda () (interactive)
                               (hy/toggle-sidebar-layout-20)
-                              (hy/tile-frame-dwim))) ; 실행 후 대기모드 유지
+                              (message nil)))
+
+            ;; 리사이즈 모드는 연속 입력 유지
             (action-resize  (lambda () (interactive)
-                              ;; 리사이즈는 자체 대기 루프가 있으므로, 
-                              ;; 프레임 스냅 모드를 끝내면서 리사이즈 모드로 전환.
                               (hy/interactive-window-resize-all))))
 
        ;; 방향 및 이동 바인딩
@@ -133,7 +145,7 @@ and adjusts the left window to 20% and the right window to 80%."
          (define-key map (kbd "<up>") up-func)
          (define-key map (kbd "i") up-func))
 
-       ;; 4. 세로(높이) 늘리기: <down> 과 m (요청하신 부분)
+       ;; 4. 세로(높이) 늘리기: <down> 과 m
        (let ((down-func (lambda () (interactive)
                           (let ((window-min-height 1)) (window-resize nil 3 nil))
                           (hy/interactive-window-resize-all))))
