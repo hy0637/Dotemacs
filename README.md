@@ -8,7 +8,7 @@ My personal Emacs configuration — tailored for digital archiving and a quiet r
 
 | Component | Details |
 | :--- | :--- |
-| **Emacs** | 30.2 (emacs-plus) |
+| **Emacs** | 31.1 (emacs-plus) |
 | **Devices** | MacBook Air (M1) / Mac Mini (M2) |
 | **OS** | macOS (Minimalist setup with Alfred & Dropbox) |
 

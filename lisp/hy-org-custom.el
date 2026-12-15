@@ -263,6 +263,14 @@
     (message "현재 헤딩의 본문 영역 전체가 선택되었습니다.")))
 
 
+;;;###autoload
+(defun hy/org-goto-next-heading-end ()
+  "다음 org 헤딩으로 이동한 뒤, 그 줄의 끝으로 이동."
+  (interactive)
+  (org-next-visible-heading 1)
+  (move-end-of-line nil))
+
+
 ;; ======================================
 ;;; 3. Main Org Configuration
 ;; ======================================
@@ -283,6 +291,7 @@
          ("C-c C-x d" . hy/org-insert-drawer-custom)
          ("C-c C-x m"   . hy/pair-manage)
          ("C-c C-x C-f" . hy/pair-wrap)
+	 ("C-c M-n"     . hy/org-goto-next-heading-end)
 	 ("S-<return>"  . hy/new-or-join-line))
   
   :custom
