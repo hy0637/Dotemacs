@@ -249,7 +249,7 @@ C-u 접두사 입력: 행끝 공백, 이중 공백, 과도한 빈 줄 청소."
 
 ;;;###autoload
 (defun hy/normalize-quotes (beg end &optional reverse)
-"Toggle between straight and curly quotes in region or buffer.
+  "Toggle between straight and curly quotes in region or buffer.
 With a prefix argument REVERSE, convert curly quotes back to straight.
 Automatically skips Org-mode src blocks to prevent code syntax errors."
   (interactive
@@ -291,6 +291,151 @@ Automatically skips Org-mode src blocks to prevent code syntax errors."
     (when (use-region-p)
       (setq deactivate-mark nil))
     (message "%s 따옴표 %d개 변환 완료" (if reverse "곧은" "둥근") count)))
+
+
+;;; ------------------------------------------------------------------
+;;; 따옴표 변환: 곧은 <-> 둥근 (기호뿐인 줄·src 블록은 건너뜀)
+;;; ------------------------------------------------------------------
+
+(defconst hy/--symbol-only-line-re
+  (let ((blank "[:space:]\u200b-\u200d\u2060\ufeff\r"))
+    (concat "[" blank "]*[^[:alnum:]" blank "]\\{1,2\\}[" blank "]*$"))
+  "글자·숫자 없이 기호 1~2자(앞뒤 공백·보이지 않는 문자 허용)뿐인 줄.")
+
+(defun hy/--region-or-buffer ()
+  "활성 영역이 있으면 (시작 끝), 없으면 버퍼 전체 (시작 끝)를 돌려준다."
+  (if (use-region-p)
+      (list (region-beginning) (region-end))
+    (list (point-min) (point-max))))
+
+(defun hy/--symbol-only-line-p ()
+  "현재 줄이 기호 1~2자뿐이면 non-nil."
+  (save-excursion
+    (goto-char (pos-bol))
+    (looking-at-p hy/--symbol-only-line-re)))
+
+(defun hy/--quote-replacement (ch prev reverse)
+  "문자 CH(앞 글자 PREV)의 따옴표 변환 결과 문자를 돌려준다. 변환 대상이 아니면 nil."
+  (if reverse
+      (cond ((memq ch '(?“ ?”)) ?\")
+            ((memq ch '(?‘ ?’)) ?'))
+    (let ((openp (or (null prev)
+                     (memq prev '(?\s ?\t ?\n ?\( ?\[ ?{ ?“ ?‘)))))
+      (cond ((eq ch ?\") (if openp ?“ ?”))
+            ((eq ch ?')  (if openp ?‘ ?’))))))
+
+(defun hy/--convert-quotes-in-line (from to reverse)
+  "FROM~TO 구간의 따옴표를 한 글자씩 변환하고 바꾼 개수를 돌려준다.
+글자 수가 변하지 않아 위치가 밀리지 않으며, 범위 검색(re-search-forward)을 쓰지 않는다."
+  (let ((n 0))
+    (while (< from to)
+      (when-let ((new (hy/--quote-replacement (char-after from) (char-before from) reverse)))
+        (goto-char from)
+        (delete-char 1)
+        (insert-and-inherit new)
+        (setq n (1+ n)))
+      (setq from (1+ from)))
+    n))
+
+;;;###autoload
+(defun hy/normalize-quotes (beg end &optional reverse)
+  "영역(없으면 버퍼 전체)의 곧은 따옴표를 둥근 따옴표로 바꾼다. 접두 인자 REVERSE면 반대.
+- 기호 1~2자뿐인 줄(OCR/AI 출력에 섞인 `‘' 등)은 건드리지 않는다.
+- Org-mode의 src 블록 안은 변환하지 않는다."
+  (interactive (append (hy/--region-or-buffer) (list current-prefix-arg)))
+  (let ((end-m (copy-marker end))
+        (orgp (derived-mode-p 'org-mode))
+        (case-fold-search t)
+        (in-src nil) (quotes 0) (skipped 0))
+    (save-excursion
+      (goto-char beg)
+      (forward-line 0)
+      (while (< (point) end-m)
+        (cond
+         ((and orgp in-src)
+          (when (looking-at-p "[ \t]*#\\+end_src\\_>")
+            (setq in-src nil)))
+         ((and orgp (looking-at-p "[ \t]*#\\+begin_src\\_>"))
+          (setq in-src t))
+         ((hy/--symbol-only-line-p)
+          (setq skipped (1+ skipped)))
+         (t
+          (setq quotes (+ quotes (hy/--convert-quotes-in-line
+                                  (max beg (point)) (min (pos-eol) end-m) reverse)))))
+        (forward-line 1)))
+    (set-marker end-m nil)
+    (when (use-region-p)
+      (setq deactivate-mark nil))
+    (message "%s 따옴표 %d개 변환 (기호뿐인 줄 %d개 건너뜀)"
+             (if reverse "곧은" "둥근") quotes skipped)))
+
+;;;###autoload
+(defun hy/remove-symbol-only-lines (beg end)
+  "영역(없으면 버퍼 전체)에서 기호 1~2자뿐인 줄의 내용을 비운다."
+  (interactive (hy/--region-or-buffer))
+  (let ((n 0) (end-m (copy-marker end)))
+    (save-excursion
+      (goto-char beg)
+      (forward-line 0)
+      (while (< (point) end-m)
+        (when (hy/--symbol-only-line-p)
+          (delete-region (pos-bol) (pos-eol))
+          (setq n (1+ n)))
+        (forward-line 1)))
+    (set-marker end-m nil)
+    (message "기호뿐인 줄 %d개 정리" n)))
+
+
+;;;###autoload
+;; (defun hy/normalize-quotes (beg end &optional reverse)
+;;   "Toggle between straight and curly quotes in region or buffer.
+;; With a prefix argument REVERSE, convert curly quotes back to straight.
+;; Automatically skips Org-mode src blocks to prevent code syntax errors.
+;; Also skips lines that consist of a single lone quote character."
+;;   (interactive
+;;    (let ((r-beg (if (use-region-p) (region-beginning) (point-min)))
+;;          (r-end (if (use-region-p) (region-end) (point-max))))
+;;      (list r-beg r-end current-prefix-arg)))
+;;   (let ((count 0)
+;;         (end-marker (copy-marker end)))
+;;     (save-excursion
+;;       (goto-char beg)
+;;       (if reverse
+;;           ;; [반대 동작] 둥근 따옴표 -> 곧은 따옴표
+;;           (while (re-search-forward "[“”‘’]" end-marker t)
+;;             ;; Org-mode 소스 블록 내부라면 건너뜀
+;;             (unless (and (derived-mode-p 'org-mode)
+;;                          (eq (org-element-type (org-element-at-point)) 'src-block))
+;;               (let ((ch (char-before)))
+;;                 (replace-match
+;;                  (cond ((memq ch '(?“ ?”)) "\"")
+;;                        (t "'")))
+;;                 (setq count (1+ count)))))
+;;         ;; [기존 동작] 곧은 따옴표 -> 둥근 따옴표
+;;         (while (re-search-forward "[\"']" end-marker t)
+;;           (unless (or
+;;                    ;; Org-mode 소스 블록 내부라면 건너뜀
+;;                    (and (derived-mode-p 'org-mode)
+;;                         (eq (org-element-type (org-element-at-point)) 'src-block))
+;;                    ;; 줄에 따옴표만 홀로 있으면 건너뜀
+;;                    (save-excursion
+;;                      (goto-char (line-beginning-position))
+;;                      (looking-at "[ \t]*['\"][ \t]*$")))
+;;             (let* ((ch    (char-before))
+;;                    (prev  (char-before (1- (point))))
+;;                    (openp (or (null prev)
+;;                               (memq prev '(?\s ?\t ?\n ?\( ?\[ ?{ ?“ ?‘)))))
+;;               (replace-match
+;;                (cond ((and (eq ch ?\") openp) "“")
+;;                      ((eq ch ?\")             "”")
+;;                      ((and (eq ch ?')  openp) "‘")
+;;                      (t                       "’")))
+;;               (setq count (1+ count)))))))
+;;     (set-marker end-marker nil)
+;;     ;; 원래 지정되어 있던 영역(Region)의 활성화 상태를 강제로 유지.
+;;     (when (use-region-p)
+;;       (setq deactivate-mark nil))
+;;     (message "%s 따옴표 %d개 변환 완료" (if reverse "곧은" "둥근") count)))
 
   
   
