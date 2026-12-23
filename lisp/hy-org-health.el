@@ -2,6 +2,7 @@
 
 ;;; Code:
 (require 'org)
+(require 'cl-lib)
 
 (defvar hy/org-person-dir (dropbox/dir "Person/")
   "Directory for personal org files.")

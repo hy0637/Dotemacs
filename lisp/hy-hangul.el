@@ -27,8 +27,11 @@
 ;;     테스트 곤란으로 보류 중
 
 
-(require 'quail)
-(require 'hanja-util)
+;; quail은 입력기를 켤 때, 한자 사전은 변환할 때 로드 (시작 속도)
+(defvar quail-overlay)
+(autoload 'hangul-to-hanja-char "hanja-util")
+(declare-function quail-setup-overlays "quail")
+(declare-function quail-delete-overlays "quail")
 
 ;;; ============================================================
 ;;; 레이아웃 테이블
@@ -199,8 +202,7 @@
       (setq hy/hangul--preedit 0)
       (when (and hy/hangul--overlay (overlay-buffer hy/hangul--overlay))
         (delete-overlay hy/hangul--overlay) (setq hy/hangul--overlay nil))
-      (when (overlayp quail-overlay) (move-overlay quail-overlay (point) (point)))))
-  (redisplay))
+      (when (overlayp quail-overlay) (move-overlay quail-overlay (point) (point))))))
 
 (defun hy/hangul--clear ()
   (when (> hy/hangul--preedit 0) (delete-char (- hy/hangul--preedit)) (setq hy/hangul--preedit 0))
@@ -321,6 +323,7 @@
   C-g      입력 취소")))
 
 (defun hy/hangul-activate (&rest _)
+  (require 'quail)
   (setq deactivate-current-input-method-function #'hy/hangul-deactivate
         describe-current-input-method-function   #'hy/hangul-input-method-help)
   (quail-setup-overlays nil)

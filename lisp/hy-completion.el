@@ -39,6 +39,7 @@
 ;;; orderless
 ;; ======================================
 (use-package orderless
+  :defer t
   :custom
   (completion-styles '(orderless basic))
   (completion-category-overrides '((file (styles basic partial-completion)))))
@@ -48,7 +49,6 @@
 ;;; consult
 ;; ======================================
 (use-package consult
-  :ensure t
   :bind (("C-x b" . consult-buffer)
          ("C-x C-r" . consult-recent-file)
          ("C-x B" . consult-bookmark)
@@ -67,7 +67,7 @@
 ;;; wgrep
 ;; =======================================
 (use-package wgrep
-  :ensure nil
+  :defer t
   :config
   (setq wgrep-auto-save-buffer t)
   (setq wgrep-change-readonly-file t))
@@ -77,7 +77,6 @@
 ;;; embark
 ;; =======================================
 (use-package embark
-  :ensure t
   :bind (("C-." . embark-act)               ; 가장 기본적인 '행동'
          ;; ("C-h B" . embark-bindings)        ; 현재 모드에서 가능한 모든 키 바인딩 확인
 	 :map help-map
@@ -89,7 +88,6 @@
 
 
 (use-package embark-consult
-  :ensure t
   :after (embark consult)
   :hook
   (embark-collect-mode . consult-preview-at-point-mode))
@@ -245,8 +243,8 @@ SOURCE 버퍼의 FROM~TO 영역이 교정 대상이다."
 (defun hy/gemini-spellcheck-region (beg end)
   "선택한 영역 BEG~END를 Gemini로 검사한다."
   (interactive "r")
-  (unless (fboundp 'gptel-request)
-    (user-error "gptel이 로드되어 있지 않습니다. `gptel-request`를 확인해 주세요."))
+  (unless (require 'gptel nil t)
+    (user-error "gptel을 불러올 수 없습니다. 설치 상태를 확인해 주세요."))
   (let ((source (current-buffer))
         (from (copy-marker beg))
         (to (copy-marker end t)))
@@ -289,7 +287,6 @@ SOURCE 버퍼의 FROM~TO 영역이 교정 대상이다."
 ;;; corfu
 ;; =======================================
 (use-package corfu
-  :ensure t
   :hook (emacs-lisp-mode . corfu-mode)
   :bind (:map corfu-map
          ("TAB" . corfu-insert)
@@ -363,28 +360,28 @@ SOURCE 버퍼의 FROM~TO 영역이 교정 대상이다."
 #+end_src")
 
     ;; 코딩식 자동 즉시 변환
+    (defconst hy/org-symbol-pairs
+      '(("->"  . "→") ("<-"  . "←") ("_._" . "·")
+        ("=>"  . "⇒") ("<="  . "⇐") ("---" . "―")
+        ("^-"  . "↑") ("-^"  . "↓") ("..." . "…")
+        ("<<"  . "《") (">>"  . "》")
+        ("~="  . "≈") ("+-"  . "±")))
     (defun hy/org-auto-symbol-replace ()
-      (when (and (not (org-in-src-block-p))
-                 (not (org-at-table-p))
-                 (not (org-in-verbatim-emphasis)))
-        (let ((pairs '(("->"  . "→") ("<-"  . "←") ("_._" . "·")
-                       ("=>"  . "⇒") ("<="  . "⇐") ("---" . "―")
-                       ("^-"  . "↑") ("-^"  . "↓") ("..." . "…")
-                       ("<<"  . "《") (">>"  . "》")
-                       ("~="  . "≈") ("+-"  . "±"))))
-          (catch 'done
-            (dolist (pair pairs)
-              (let* ((key (car pair))
-                     (val (cdr pair))
-                     (len (length key)))
-                (when (and (>= (point) len)
-                           (string=
-                            key
-                            (buffer-substring-no-properties
-                             (- (point) len) (point))))
-                  (delete-region (- (point) len) (point))
-                  (insert val)
-                  (throw 'done nil))))))))
+      ;; 빠른 문자 비교를 먼저 하고, 일치할 때만 org 문맥을 검사
+      (when (memq last-command-event '(?> ?- ?_ ?= ?^ ?. ?< ?~ ?+))
+        (let ((pair (seq-find (lambda (p)
+                                (let ((beg (- (point) (length (car p)))))
+                                  (and (>= beg (point-min))
+                                       (string= (car p)
+                                                (buffer-substring-no-properties
+                                                 beg (point))))))
+                              hy/org-symbol-pairs)))
+          (when (and pair
+                     (not (org-in-src-block-p))
+                     (not (org-at-table-p))
+                     (not (org-in-verbatim-emphasis)))
+            (delete-char (- (length (car pair))))
+            (insert (cdr pair))))))
     (add-hook 'org-mode-hook
               (lambda ()
                 (add-hook 'post-self-insert-hook

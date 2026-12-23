@@ -46,7 +46,7 @@
 (hy/defkeymap hy-finishing-prefix-map "Finishing"
   ("c" "Spell check"          #'hy/spellcheck-region)
   ("q" "normalize Quotes"     #'hy/normalize-quotes)
-  ("p" "Pairs wrap"           #'hy/pair-pairs-wrap)
+  ("p" "Pairs wrap"           #'hy/pair-wrap)
   ("m" "Pairs Manage"         #'hy/pair-manage)
   ("w" "whitespace-dwim"      #'hy/tidy-whitespace-dwim))
 

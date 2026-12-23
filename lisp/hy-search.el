@@ -1,10 +1,7 @@
 ;;; hy-search.el --- Web search and local file search unified -*- lexical-binding: t; -*-
 
-(require 'url)
-(require 'dom)
-(require 'cl-lib)
-(require 'consult)
-(require 'ucs-normalize)
+;; consult·ucs-normalize는 검색할 때 로드 (시작 속도)
+(autoload 'consult-ripgrep "consult" nil t)
 
 
 ;; ======================================
@@ -54,6 +51,8 @@
   "Search file names using fd (NFD-safe on macOS) with Consult UI & Preview.
 PDF files are excluded from Emacs buffer preview and open only in macOS Preview app."
   (interactive "s검색어: ")
+  (require 'consult)
+  (require 'ucs-normalize)
   (let* ((path-choice (completing-read "Search in: "
                                        (mapcar #'car hy/search-path-targets)
                                        nil t))

@@ -15,7 +15,6 @@
 (require 'xml)
 (require 'json)
 (require 'dom)
-(require 'hy-search)
 
 
 ;; ======================================
@@ -70,22 +69,16 @@ Returns buffer or nil on failure."
 (defun kasi-load-api-key ()
   "Load API key from lunar_api file."
   (let ((key-file (expand-file-name "lunar_api" 
-                                    (file-name-directory 
-                                     (or load-file-name buffer-file-name)))))
+                                    hy/lisp-path)))
     (unless (file-exists-p key-file)
       (error "lunar_api 파일을 찾을 수 없습니다: %s" key-file))
     (with-temp-buffer
       (insert-file-contents key-file)
       (setq kasi-api-key (string-trim (buffer-string))))))
 
-;; Initialize API key on load
-(unless kasi-api-key
-  (kasi-load-api-key))
-
-
 (defun kasi-get-xml-text (item-node tag)
   "Extract text content from TAG in ITEM-NODE."
-  (when-let ((child (car (xml-get-children item-node tag))))
+  (when-let* ((child (car (xml-get-children item-node tag))))
     (car (xml-node-children child))))
 
 
@@ -94,7 +87,7 @@ Returns buffer or nil on failure."
   (unless kasi-api-key (kasi-load-api-key))
   (let ((cache-key (format "%s-%s-%s" year month day)))
     (or (alist-get cache-key hy/--lunar-cache nil nil #'string=)
-        (when-let ((buffer (hy/--fetch-url-with-timeout
+        (when-let* ((buffer (hy/--fetch-url-with-timeout
                             (format "http://apis.data.go.kr/B090041/openapi/service/LrsrCldInfoService/getLunCalInfo?solYear=%s&solMonth=%s&solDay=%s&ServiceKey=%s"
                                     year month day kasi-api-key)
                             3)))
@@ -190,7 +183,7 @@ Returns buffer or nil on failure."
 (defun nokdong-tide-fetch-tide-times (date-str)
   "Fetch tide times for DATE-STR and return (HIGH-TIMES . LOW-TIMES) with caching."
   (or (alist-get date-str hy/--tide-cache nil nil #'string=)
-      (when-let ((buffer (hy/--fetch-url-with-timeout
+      (when-let* ((buffer (hy/--fetch-url-with-timeout
                           (format "https://apis.data.go.kr/1192136/tideFcstHghLw/GetTideFcstHghLwApiService?serviceKey=%s&obsCode=%s&reqDate=%s&type=json&numOfRows=5"
                                   kasi-api-key nokdong-tide-obs-code date-str)
                           3)))
@@ -304,7 +297,7 @@ Returns (TODAY-WEATHER . WEEKLY-WEATHER) cons cell."
              (string= cache-loc hy-weather-location)
              (< (- current-time cache-timestamp) 300))
         cache-val
-      (when-let ((buffer (hy/--fetch-url-with-timeout
+      (when-let* ((buffer (hy/--fetch-url-with-timeout
                           (format "https://search.naver.com/search.naver?where=nexearch&sm=top_hty&fbm=0&ie=utf8&query=%s%%20날씨"
                                   (url-hexify-string hy-weather-location))
                           3)))

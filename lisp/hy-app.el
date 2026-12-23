@@ -7,7 +7,6 @@
 ;;; magit
 ;; =======================================
 (use-package magit
-  :ensure t
   :bind ("C-x g" . magit-status)
   :custom
   ;; Magit이 전체 화면을 차지하지 않고, 현재 창 구성을 최대한 유지
@@ -19,6 +18,7 @@
 ;; =======================================
 (use-package project
   :ensure nil
+  :defer t
   :config
   (setq project-vc-extra-root-markers '("init.el")))
 
@@ -30,15 +30,6 @@
   :ensure nil
   :bind (("C-="   . er/expand-region)
          ("C-M-=" . er/contract-region)))
-
-
-;; =======================================
-;;; eldoc
-;; =======================================
-(use-package eldoc
-  :ensure nil
-  :diminish eldoc-mode
-  :hook (emacs-lisp-mode . eldoc-mode))
 
 
 ;; =======================================
@@ -115,7 +106,7 @@
 ;;; gptel
 ;; ======================================
 (use-package gptel
-  :ensure t
+  :commands (gptel gptel-send gptel-menu)
   :init
   (setq gptel-default-mode 'org-mode)
   :config

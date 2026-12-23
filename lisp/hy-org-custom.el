@@ -165,7 +165,7 @@
            (insert (org-make-link-string clipboard-url region-content))
            (message "%s" clipboard-url))
           ((and clipboard-url (not point-in-link))
-           (let ((url-buf (url-retrieve-synchronously clipboard-url)))
+           (let ((url-buf (url-retrieve-synchronously clipboard-url t t 3)))
              (insert (org-make-link-string
                       clipboard-url
                       (read-string "title: "
@@ -181,7 +181,7 @@
                                                          (string-trim (dom-text title-node))
                                                        "No Title"))
                                                  "No Title")))
-                                         (kill-buffer url-buf))
+                                         (when url-buf (kill-buffer url-buf)))
                                      (error "No Title")))))))
           (t
            (call-interactively 'org-insert-link)))))
@@ -364,7 +364,6 @@
 ;;; 4. External Packages
 ;; ======================================
 (use-package org-modern
-  :ensure t
   :hook (org-mode . org-modern-mode)
   :custom
   (org-modern-star 'replace)
@@ -377,7 +376,6 @@
 
 
 (use-package org-appear
-  :ensure t
   :hook (org-mode . org-appear-mode)
   :config
   (setq org-hide-emphasis-markers  t
@@ -420,7 +418,6 @@
   (find-file hy/f-remark))
 
 (use-package org-remark
-  :ensure t
   :defer t
   :commands (org-remark-mode org-remark-global-tracking-mode
              org-remark-open org-remark-view-next org-remark-view-prev
@@ -458,7 +455,7 @@
 
 (use-package ox-latex
   :ensure nil
-  :after org
+  :defer t
   :custom
   (org-latex-compiler      "xelatex")
   (org-latex-title-command "\\maketitle\\newpage")
@@ -473,6 +470,7 @@
 
 (use-package calendar
   :ensure nil
+  :defer t
   :custom
   (calendar-week-start-day  0)
   (calendar-date-style      'iso)
