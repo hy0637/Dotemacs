@@ -36,33 +36,45 @@
 (setq custom-file (emacs/dir "custom.el"))
 
 (unless (file-exists-p custom-file)
-  (write-region "" nil custom-file))
+  (write-region ";;; -*- lexical-binding: t -*-\n" nil custom-file))
 (load custom-file t t)
 
 
 ;; =======================================
 ;;; Package initialization
 ;; =======================================
-(require 'package)
-
-;; 저장소 목록 / 우선순위 설정
-(setq package-archives
+;; 저장소 설정은 package.el을 실제로 쓸 때만 적용
+(with-eval-after-load 'package
+  (setq package-archives
       '(("gnu-elpa" . "https://elpa.gnu.org/packages/")
         ("nongnu"   . "https://elpa.nongnu.org/nongnu/")
         ("melpa-stable" . "https://stable.melpa.org/packages/"))
       package-archive-priorities
       '(("nongnu"   . 20)
         ("gnu-elpa" . 10)
-        ("melpa-stable" . 5)))
+        ("melpa-stable" . 5))))
 
-;; 패키지 초기화 / 최적화
-(setq package-install-upgrade-built-in nil
-      package-quickstart t
-      use-package-always-ensure nil
+;; use-package
+(setq use-package-always-ensure nil
       use-package-always-defer nil
       use-package-expand-minimally t)
 
- (package-initialize)
+;; 새 컴퓨터에서는 M-x hy/install-packages 한 번 실행
+(defvar hy/packages
+  '(vertico marginalia orderless consult wgrep embark embark-consult corfu
+    magit expand-region helpful denote gptel org-modern org-appear org-remark
+    ef-themes nerd-icons nerd-icons-dired nerd-icons-completion)
+  "이 설정이 사용하는 외부 패키지.")
+
+(defun hy/install-packages ()
+  "`hy/packages' 중 없는 것을 설치하고 quickstart 파일을 갱신."
+  (interactive)
+  (require 'package)
+  (package-refresh-contents)
+  (dolist (pkg hy/packages)
+    (unless (package-installed-p pkg)
+      (package-install pkg)))
+  (package-quickstart-refresh))
 
 
 ;; =======================================
@@ -98,16 +110,12 @@
 ;;; Native Compilation Settings 
 ;; =======================================
 (when (and hy-macOS-p (fboundp 'native-comp-available-p) (native-comp-available-p))
-  (let* (;; 순수 Elisp glob — 속도 부담 없음
-         (gcc-bin (car (file-expand-wildcards "/opt/homebrew/bin/gcc-[0-9]*")))
+  (let* (;; libgccjit 라이브러리 경로
          (gcc-lib-1 "/opt/homebrew/lib/gcc/current")
          (gcc-lib-2 (car (file-expand-wildcards
                           "/opt/homebrew/Cellar/gcc/*/lib/gcc/current/gcc/aarch64-apple-darwin*/[0-9]*")))
          ;; sdk는 변경 빈도 낮아 하드코딩 유지
          (sdk-lib "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib"))
-
-    (when gcc-bin
-      (setq native-comp-driver-path gcc-bin))
 
     (setenv "LIBRARY_PATH"
             (string-join
@@ -135,10 +143,23 @@
 (require 'hy-pairs)
 (require 'hy-app)
 (require 'hy-search)
-(require 'hy-todays-pop)
 (require 'hy-keys)
 
-(autoload 'hy/radio-play "hy-radio-direct" "라디오 실행 함수" t)
+;; 쓸 때만 로드
+(autoload 'hy/todays-pop       "hy-todays-pop" nil t)
+(autoload 'hy/show-lunar-date  "hy-todays-pop" nil t)
+(autoload 'hy/show-tide-info   "hy-todays-pop" nil t)
+(autoload 'hy/show-random-quote "hy-todays-pop" nil t)
+(autoload 'hy/show-weather     "hy-todays-pop" nil t)
+(autoload 'hy/radio-play "hy-radio-direct" "라디오 실행" t)
+(autoload 'hy/radio-stop "hy-radio-direct" "라디오 중지" t)
+
+(defun hy/compile-config ()
+  "lisp/ 디렉토리를 바이트·네이티브 컴파일."
+  (interactive)
+  (byte-recompile-directory hy/lisp-path 0)
+  (when (and (fboundp 'native-comp-available-p) (native-comp-available-p))
+    (native-compile-async hy/lisp-path)))
 
 
 ;; =======================================
@@ -183,7 +204,6 @@
   ;; UI, 상태 정보
   (use-short-answers t)
   (column-number-mode t)
-  (display-time-mode t)
   
   ;; 시각 효과, 가독성
   (line-spacing 0.2)
@@ -206,7 +226,6 @@
   (enable-recursive-minibuffers t)
 
   :config
-  (global-font-lock-mode 1)
   (minibuffer-depth-indicate-mode 1)
 
   ;; 격리용 로컬 폴더가 없으면 자동으로 생성하는 안전장치
@@ -237,7 +256,9 @@
   (display-time-format "%m월 %d일(%a)%H:%M")
   ;; (display-time-format "%Y-%m-%d (%a) %H:%M")
   (display-time-day-and-date t)
-  (display-time-load-average nil))  ; mode-line-misc-info average nil
+  (display-time-load-average nil)   ; mode-line-misc-info average nil
+  :config
+  (display-time-mode 1))            ; 형식 설정 후 한 번만 켜기
 
 
 ;; =======================================
@@ -246,7 +267,8 @@
 (use-package autorevert
   :ensure nil
   :custom
-  (auto-revert-interval 2)                ; [최적화] 60초에서 2초로 단축하여 실시간 동기화 체감 향상
+  (auto-revert-interval 5)                ; 파일 알림이 안 될 때의 확인 주기
+  (auto-revert-avoid-polling t)           ; 파일 알림이 되는 버퍼는 폴링 생략
   (auto-revert-check-vc-info nil)         ; 버전 관리 감지를 꺼서 성능 오버헤드 방지
   (global-auto-revert-non-file-buffers t) ; 파일이 아닌 버퍼(Agenda 등)도 함께 갱신
   :config
@@ -264,6 +286,7 @@
 ;; =======================================
 (use-package bookmark
   :ensure nil
+  :defer t
   :custom
   (bookmark-save-flag 1)
   (bookmark-sort-flag nil)
@@ -336,13 +359,19 @@
 ;; =======================================
 ;;; Fonts
 ;; =======================================  
-(defun hy/org-fixed-pitch-faces ()
+(defun hy/org-fixed-pitch-faces (&rest _)
+  "Org의 고정폭 face 설정. org 로드 시와 테마 변경 시에만 실행."
   (dolist (face '(org-table org-code org-block
                   org-block-begin-line org-block-end-line
                   org-checkbox org-date org-link org-quote))
-    (set-face-attribute face nil
-                        :family "D2Coding"
-                        :inherit 'fixed-pitch)))
+    (when (facep face)
+      (set-face-attribute face nil
+                          :family "D2Coding"
+                          :inherit 'fixed-pitch))))
+
+(with-eval-after-load 'org-faces
+  (hy/org-fixed-pitch-faces))
+(add-hook 'enable-theme-functions #'hy/org-fixed-pitch-faces)
 
 (use-package emacs
   :config
@@ -351,20 +380,13 @@
   (set-face-attribute 'variable-pitch nil :family "Noto Sans CJK KR" :height 1.0)
   ;; (setq face-font-rescale-alist '(("D2Coding" . 1.0)
   ;;                                 ("Noto Sans CJK KR" . 0.95)))
-  (add-hook 'org-mode-hook
-            (lambda ()
-              (variable-pitch-mode 1)
-              (hy/org-fixed-pitch-faces))))
+  (add-hook 'org-mode-hook #'variable-pitch-mode))
 
 
 ;; =======================================
 ;;; Theme
 ;; =======================================
-(use-package modus-themes
-  :ensure nil)
-
 (use-package ef-themes
-  :ensure t
   :demand t
   :init
   (ef-themes-take-over-modus-themes-mode 1)
@@ -397,6 +419,7 @@
 ;; =======================================
 (use-package nerd-icons
   :if (display-graphic-p)
+  :defer t
   :custom (nerd-icons-font-family "Symbols Nerd Font"))
 
 (use-package nerd-icons-dired
@@ -405,8 +428,12 @@
 
 (use-package nerd-icons-completion
   :if (display-graphic-p)
-  :after (marginalia nerd-icons)
-  :config  (nerd-icons-completion-mode 1))
+  :init
+  ;; 첫 미니버퍼를 열 때 로드
+  (defun hy/icons-completion-once ()
+    (remove-hook 'minibuffer-setup-hook #'hy/icons-completion-once)
+    (nerd-icons-completion-mode 1))
+  (add-hook 'minibuffer-setup-hook #'hy/icons-completion-once))
 
 
 ;; =======================================
@@ -509,7 +536,6 @@
   (desktop-path (list user-emacs-directory))
   (desktop-save 'if-exists)
   (desktop-buffers-not-to-save "\\(^\\*\\|\\.log$\\)")
-  (desktop-save-mode nil) 
   :config
   (defun hy/desktop-save-at-point ()
     "Save all current buffers and window configurations."

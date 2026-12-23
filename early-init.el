@@ -4,7 +4,7 @@
 ;; ======================================
 ;;; GC 최적화 (부팅 속도 극대화)
 ;; ======================================
-(setq gc-cons-threshold (* 100 1024 1024)  ; 100MB - 시작 시
+(setq gc-cons-threshold most-positive-fixnum   ; 시작 중 GC 중지
       gc-cons-percentage 0.6
       read-process-output-max (* 4 1024 1024))  ; 4MB
 
@@ -12,27 +12,30 @@
 (defvar hy--file-name-handler-alist file-name-handler-alist)
 (setq file-name-handler-alist nil)
 
-;; 시작 후 GC 설정 복원
+;; 시작 후 복원 (시작 중 추가된 핸들러는 보존, 명시적 GC는 하지 않음)
 (add-hook 'emacs-startup-hook
           (lambda ()
-            (setq gc-cons-threshold (* 16 1024 1024)  ; 16MB
+            (setq gc-cons-threshold (* 32 1024 1024)  ; 32MB
                   gc-cons-percentage 0.1
-                  file-name-handler-alist hy--file-name-handler-alist)
-            (garbage-collect)))  ; 명시적 GC 실행
+                  file-name-handler-alist
+                  (delete-dups (append file-name-handler-alist
+                                       hy--file-name-handler-alist)))))
+
+;; 낡은 .elc 대신 새로 고친 .el을 읽기
+(setq load-prefer-newer t)
 
 ;; ======================================
 ;;; 성능 최적화
 ;; ======================================
 (setq frame-inhibit-implied-resize t
       inhibit-compacting-font-caches t
-      ;; [조정] 파일 관련 최적화: init.el의 로컬 격리 세팅이 작동하도록 lockfile만 유지
       create-lockfiles nil
-      ; auto-save-default nil  ; init.el에서 로컬 디렉토리로 안전하게 격리하므로 주석 처리
-      ; make-backup-files nil   ; init.el에서 로컬 디렉토리로 안전하게 격리하므로 주석 처리
-      ; auto-save-list-file-prefix nil
-      ;; 추가 최적화
-      idle-update-delay 1.0
-      ffap-machine-p-known 'reject)  ; 네트워크 체크 비활성화
+      ffap-machine-p-known 'reject   ; 네트워크 체크 비활성화
+      ;; 입력·스크롤 반응성
+      redisplay-skip-fontification-on-input t
+      fast-but-imprecise-scrolling t
+      bidi-inhibit-bpa t)
+(setq-default bidi-paragraph-direction 'left-to-right)
 
 ;; ======================================
 ;;; UI 초기 설정 (창 깜빡임 방지)
@@ -58,8 +61,9 @@
 (push '(height . 50) default-frame-alist)
 
 ;; ======================================
-;;; Package 시스템 (Modern 최적화 필수)
+;;; Package 시스템
 ;; ======================================
-(setq package-enable-at-startup nil)
+;; 기본 활성화 + quickstart 파일 사용 (init.el에서 package-initialize 불필요)
+(setq package-quickstart t)
 
 ;;; early-init.el ends here

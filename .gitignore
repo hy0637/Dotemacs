@@ -21,3 +21,8 @@ bookmarks
 #!init.el
 !/lisp/
 !/lisp/**
+
+lisp/lunar_api
+*.elc
+*.bak
+.DS_Store
