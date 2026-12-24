@@ -344,6 +344,9 @@
  "korean-hy-hangul" "Korean" #'hy/hangul-activate "한2"
  "두벌식 한글 입력기")
 
+;; en 상태의 F9: 한국어 환경의 기본 한자 변환 명령을 이 파일의 명령으로 대체
+(keymap-global-set "<remap> <hangul-to-hanja-conversion>"
+                   #'hy/hangul-to-hanja-at-point)
 
 (provide 'hy-hangul)
 ;;; hy-hangul.el ends here

@@ -52,8 +52,6 @@
   "pngpaste executable path.")
 
 
-(defvar hy/bp-start-date (encode-time '(0 0 0 3 4 2026 nil -1 nil)) "BP💊 start date (2026-04-03).")
-
 
 ;; ======================================
 ;;; 2. Helper Functions

@@ -8,7 +8,7 @@
   "Directory for personal org files.")
 
 (defvar hy/f-health (expand-file-name "Health.org" hy/org-person-dir))
-(defvar hy/bp-start-date (encode-time 0 0 0 4 3 2026) "BP💊 start date.")
+(defvar hy/bp-start-date (encode-time 0 0 0 3 4 2026) "BP💊 start date (2026-04-03).")
 ;; (defvar hy/get-bp-stats nil)
 
 ;;;###autoload
