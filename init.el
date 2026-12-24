@@ -1,6 +1,6 @@
 ;;; -*- lexical-binding: t -*-
 ;;  emacs conf for macOS
-;;  ver260616
+;;  ver261224
 
 ;; CODE
 
@@ -146,13 +146,13 @@
 (require 'hy-keys)
 
 ;; 쓸 때만 로드
-(autoload 'hy/todays-pop       "hy-todays-pop" nil t)
-(autoload 'hy/show-lunar-date  "hy-todays-pop" nil t)
-(autoload 'hy/show-tide-info   "hy-todays-pop" nil t)
+(autoload 'hy/todays-pop        "hy-todays-pop" nil t)
+(autoload 'hy/show-lunar-date   "hy-todays-pop" nil t)
+(autoload 'hy/show-tide-info    "hy-todays-pop" nil t)
 (autoload 'hy/show-random-quote "hy-todays-pop" nil t)
-(autoload 'hy/show-weather     "hy-todays-pop" nil t)
-(autoload 'hy/radio-play "hy-radio-direct" "라디오 실행" t)
-(autoload 'hy/radio-stop "hy-radio-direct" "라디오 중지" t)
+(autoload 'hy/show-weather      "hy-todays-pop" nil t)
+(autoload 'hy/radio-play        "hy-radio-direct" "라디오 실행" t)
+(autoload 'hy/radio-stop        "hy-radio-direct" "라디오 중지" t)
 
 (defun hy/compile-config ()
   "lisp/ 디렉토리를 바이트·네이티브 컴파일."
@@ -254,7 +254,6 @@
   :custom
   (display-time-24hr-format t)      ; 24-hour system
   (display-time-format "%m월 %d일(%a)%H:%M")
-  ;; (display-time-format "%Y-%m-%d (%a) %H:%M")
   (display-time-day-and-date t)
   (display-time-load-average nil)   ; mode-line-misc-info average nil
   :config
