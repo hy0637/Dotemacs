@@ -5,12 +5,14 @@
 ;; Holidays are now integrated via org-agenda (no separate holiday lookup needed)
 ;; OPTIMIZED: Added caching, improved error handling, reduced timeouts
 ;;
-;; last update: 20260602
+;; 네트워크 조회는 비동기
+;; last update: 20261225
 ;;; Code:
 
 ;; ======================================
 ;;; Global Dependencies
 ;; ======================================
+(require 'cl-lib)
 (require 'url)
 (require 'xml)
 (require 'json)
@@ -52,15 +54,46 @@ Format placeholders:
 ;; ======================================
 ;;; Helper Functions
 ;; ======================================
-(defun hy/--fetch-url-with-timeout (url &optional timeout)
-  "Fetch URL with TIMEOUT (default 2 seconds) and error handling.
-Returns buffer or nil on failure."
-  (condition-case err
-      (let ((url-request-extra-headers '(("User-Agent" . "Emacs"))))
-        (url-retrieve-synchronously url t nil (or timeout 2)))
-    (error 
-     (message "URL fetch failed: %s" (error-message-string err))
-     nil)))
+(defun hy/--fetch-async (url callback &optional timeout)
+  "URL을 비동기로 가져와 CALLBACK을 한 번만 호출.
+성공하면 응답 버퍼를, 실패하거나 TIMEOUT(기본 3초)이 지나면 nil을 넘긴다.
+응답 버퍼는 CALLBACK이 끝나면 지운다."
+  (let (done buffer timer)
+    (cl-labels
+        ((finish (result)
+           (unless done
+             (setq done t)
+             (when timer (cancel-timer timer))
+             (unwind-protect
+                 (with-demoted-errors "todays-pop: %S"
+                   (funcall callback result))
+               (when (buffer-live-p buffer)
+                 (let ((proc (get-buffer-process buffer)))
+                   (when proc
+                     (set-process-query-on-exit-flag proc nil)
+                     (delete-process proc)))
+                 (kill-buffer buffer))))))
+      (condition-case err
+          (let ((url-request-extra-headers '(("User-Agent" . "Emacs"))))
+            (setq buffer (url-retrieve
+                          url
+                          (lambda (status)
+                            (setq buffer (current-buffer))
+                            (finish (unless (plist-get status :error)
+                                      (current-buffer))))
+                          nil t))
+            (unless done
+              (setq timer (run-at-time (or timeout 3) nil (lambda () (finish nil))))))
+        (error
+         (message "URL fetch failed: %s" (error-message-string err))
+         (finish nil))))))
+
+(defun hy/--response-body ()
+  "현재 응답 버퍼의 본문을 UTF-8 문자열로 반환."
+  (goto-char (point-min))
+  (when (re-search-forward "\r?\n\r?\n" nil t)
+    (decode-coding-string
+     (buffer-substring-no-properties (point) (point-max)) 'utf-8)))
 
 
 ;; ======================================
@@ -82,35 +115,44 @@ Returns buffer or nil on failure."
     (car (xml-node-children child))))
 
 
-(defun kasi-get-lunar-date (year month day)
-  "Fetch lunar date for given YEAR, MONTH, DAY from KASI API with caching."
-  (unless kasi-api-key (kasi-load-api-key))
-  (let ((cache-key (format "%s-%s-%s" year month day)))
-    (or (alist-get cache-key hy/--lunar-cache nil nil #'string=)
-        (when-let* ((buffer (hy/--fetch-url-with-timeout
-                            (format "http://apis.data.go.kr/B090041/openapi/service/LrsrCldInfoService/getLunCalInfo?solYear=%s&solMonth=%s&solDay=%s&ServiceKey=%s"
-                                    year month day kasi-api-key)
-                            3)))
-          (unwind-protect
-              (with-current-buffer buffer
-                (goto-char (point-min))
-                (when (re-search-forward "\n\n" nil t)
-                  (when-let* ((xml-data (xml-parse-region (point) (point-max)))
-                              (response (car xml-data))
-                              (body (car (xml-get-children response 'body)))
-                              (items (car (xml-get-children body 'items)))
-                              (item (car (xml-get-children items 'item)))
-                              (result (list :year (kasi-get-xml-text item 'lunYear)
-                                           :month (kasi-get-xml-text item 'lunMonth)
-                                           :day (kasi-get-xml-text item 'lunDay)
-                                           :leap (kasi-get-xml-text item 'lunLeapmonth))))
-                    (push (cons cache-key result) hy/--lunar-cache)
-                    (when (> (length hy/--lunar-cache) 7)
-                      (setq hy/--lunar-cache (seq-take hy/--lunar-cache 7)))
-                    result)))
-            (when (buffer-live-p buffer)
-              (kill-buffer buffer)))))))
+(defun hy/--parse-lunar (body)
+  "음력 API의 XML BODY에서 plist를 추출."
+  (with-temp-buffer
+    (insert body)
+    (when-let* ((xml-data (xml-parse-region (point-min) (point-max)))
+                (response (car xml-data))
+                (xbody (car (xml-get-children response 'body)))
+                (items (car (xml-get-children xbody 'items)))
+                (item (car (xml-get-children items 'item))))
+      (list :year (kasi-get-xml-text item 'lunYear)
+            :month (kasi-get-xml-text item 'lunMonth)
+            :day (kasi-get-xml-text item 'lunDay)
+            :leap (kasi-get-xml-text item 'lunLeapmonth)))))
 
+(defun kasi-get-lunar-date (year month day callback)
+  "YEAR, MONTH, DAY의 음력을 조회해 CALLBACK에 plist(실패 시 nil) 전달."
+  (let* ((cache-key (format "%s-%s-%s" year month day))
+         (cached (alist-get cache-key hy/--lunar-cache nil nil #'string=)))
+    (if cached
+        (funcall callback cached)
+      (condition-case err
+          (progn
+            (unless kasi-api-key (kasi-load-api-key))
+            (hy/--fetch-async
+             (format "http://apis.data.go.kr/B090041/openapi/service/LrsrCldInfoService/getLunCalInfo?solYear=%s&solMonth=%s&solDay=%s&ServiceKey=%s"
+                     year month day kasi-api-key)
+             (lambda (buffer)
+               (let ((result (and buffer
+                                  (ignore-errors
+                                    (with-current-buffer buffer
+                                      (hy/--parse-lunar (hy/--response-body)))))))
+                 (when result
+                   (push (cons cache-key result) hy/--lunar-cache)
+                   (setq hy/--lunar-cache (seq-take hy/--lunar-cache 7)))
+                 (funcall callback result)))))
+        (error
+         (message "%s" (error-message-string err))
+         (funcall callback nil))))))
 
 (defun hy/calculate-muldae (lunar-day)
   "Calculate tide cycle position from LUNAR-DAY (8-cycle system for Nokdong)."
@@ -125,20 +167,15 @@ Returns buffer or nil on failure."
      (t 1))))
 
 
-(defun hy/lunar-date-string ()
-  "Return today's lunar date string in format: (음) YYYY-MM-DD."
-  (let* ((now (decode-time))
-         (year (format "%04d" (nth 5 now)))
-         (month (format "%02d" (nth 4 now)))
-         (day (format "%02d" (nth 3 now)))
-         (lunar (kasi-get-lunar-date year month day)))
-    (if lunar
-        (format " (음) %s-%s-%s%s"
-                (plist-get lunar :year)
-                (plist-get lunar :month)
-                (plist-get lunar :day)
-                (if (string= (plist-get lunar :leap) "윤") " (윤)" ""))
-      " (음력 조회 실패)")))
+(defun hy/--lunar-string (lunar)
+  "LUNAR plist를 \" (음) YYYY-MM-DD\" 형식으로."
+  (if lunar
+      (format " (음) %s-%s-%s%s"
+              (plist-get lunar :year)
+              (plist-get lunar :month)
+              (plist-get lunar :day)
+              (if (equal (plist-get lunar :leap) "윤") " (윤)" ""))
+    " (음력 조회 실패)"))
 
 
 ;; ======================================
@@ -180,54 +217,56 @@ Returns buffer or nil on failure."
           (string-join (sort low-times #'string<) " "))))
 
 
-(defun nokdong-tide-fetch-tide-times (date-str)
-  "Fetch tide times for DATE-STR and return (HIGH-TIMES . LOW-TIMES) with caching."
-  (or (alist-get date-str hy/--tide-cache nil nil #'string=)
-      (when-let* ((buffer (hy/--fetch-url-with-timeout
-                          (format "https://apis.data.go.kr/1192136/tideFcstHghLw/GetTideFcstHghLwApiService?serviceKey=%s&obsCode=%s&reqDate=%s&type=json&numOfRows=5"
-                                  kasi-api-key nokdong-tide-obs-code date-str)
-                          3)))
-        (unwind-protect
-            (with-current-buffer buffer
-              (goto-char (point-min))
-              (when (re-search-forward "^$" nil t)
-                (forward-char)
-                (delete-region (point-min) (point))
-                (when-let* ((parsed (nokdong-tide-parse-json (buffer-string)))
-                            (tide-data (plist-get parsed :data))
-                            (result (nokdong-tide-format-tide-times tide-data date-str)))
-                  (push (cons date-str result) hy/--tide-cache)
-                  (when (> (length hy/--tide-cache) 7)
-                    (setq hy/--tide-cache (seq-take hy/--tide-cache 7)))
-                  result)))
-          (when (buffer-live-p buffer)
-            (kill-buffer buffer))))))
+(defun nokdong-tide-fetch-tide-times (date-str callback)
+  "DATE-STR의 (만조 . 간조)를 CALLBACK에 전달. 실패 시 nil."
+  (let ((cached (alist-get date-str hy/--tide-cache nil nil #'string=)))
+    (if cached
+        (funcall callback cached)
+      (hy/--fetch-async
+       (format "https://apis.data.go.kr/1192136/tideFcstHghLw/GetTideFcstHghLwApiService?serviceKey=%s&obsCode=%s&reqDate=%s&type=json&numOfRows=5"
+               kasi-api-key nokdong-tide-obs-code date-str)
+       (lambda (buffer)
+         (let ((result
+                (and buffer
+                     (ignore-errors
+                       (with-current-buffer buffer
+                         (when-let* ((parsed (nokdong-tide-parse-json (hy/--response-body)))
+                                     (data (plist-get parsed :data)))
+                           (nokdong-tide-format-tide-times data date-str)))))))
+           (when result
+             (push (cons date-str result) hy/--tide-cache)
+             (setq hy/--tide-cache (seq-take hy/--tide-cache 7)))
+           (funcall callback result)))))))
 
-
-(defun hy/format-tide-info (&optional days-offset)
-  "음력(물때)과 조석 시각을 각각 독립적으로 시도하여 결과를 반환합니다."
-  (let* ((offset (or days-offset 0))
-         (target-time (time-add (current-time) (days-to-time offset)))
-         (decoded (decode-time target-time))
+(defun hy/format-tide-info (days-offset callback)
+  "DAYS-OFFSET일 뒤의 음력과 조석을 함께 조회.
+둘 다 도착하면 CALLBACK에 plist (:lunar L :muldae S :tide S) 전달."
+  (let* ((decoded (decode-time (time-add (current-time) (days-to-time days-offset))))
          (year (format "%04d" (nth 5 decoded)))
          (month (format "%02d" (nth 4 decoded)))
          (day (format "%02d" (nth 3 decoded)))
-         (date-str (concat year month day))
-         (lunar (condition-case nil (kasi-get-lunar-date year month day) (error nil)))
-         (tide-times (condition-case nil (nokdong-tide-fetch-tide-times date-str) (error nil)))
-         (muldae-str " (물때 정보 없음)")
-         (tide-string "- 조석 정보 조회 실패"))
-
-    (when lunar
-      (let ((muldae (hy/calculate-muldae (plist-get lunar :day))))
-        (setq muldae-str (format " (%s)" (if (zerop muldae) "조금" (format "%d물" muldae))))))
-    
-    (when tide-times
-      (let ((high (if (string-empty-p (car tide-times)) "정보 없음" (car tide-times)))
-            (low (if (string-empty-p (cdr tide-times)) "정보 없음" (cdr tide-times))))
-        (setq tide-string (format "- 간조: %s\n- 만조: %s" low high))))
-
-    (cons tide-string muldae-str)))
+         (date-str (concat year month day)))
+    ;; API 키는 음력 조회에서 읽히므로 음력을 먼저 요청
+    (let (lunar tide (remaining 2))
+      (cl-labels
+          ((part-done ()
+             (when (zerop (setq remaining (1- remaining)))
+               (funcall
+                callback
+                (list :lunar lunar
+                      :muldae (if lunar
+                                  (let ((m (hy/calculate-muldae (plist-get lunar :day))))
+                                    (if (zerop m) "조금" (format "%d물" m)))
+                                "물때 정보 없음")
+                      :tide (if tide
+                                (format "- 간조: %s\n- 만조: %s"
+                                        (if (string-empty-p (cdr tide)) "정보 없음" (cdr tide))
+                                        (if (string-empty-p (car tide)) "정보 없음" (car tide)))
+                              "- 조석 정보 조회 실패"))))))
+        (kasi-get-lunar-date year month day
+                             (lambda (r) (setq lunar r) (part-done)))
+        (nokdong-tide-fetch-tide-times date-str
+                                       (lambda (r) (setq tide r) (part-done)))))))
 
 
 ;; ======================================
@@ -286,34 +325,29 @@ Returns buffer or nil on failure."
     (string-join weekly-data "\n")))
 
 
-(defun hy/--get-weather-info-sync ()
-  "Get weather info synchronously with caching (5-minute cache).
-Returns (TODAY-WEATHER . WEEKLY-WEATHER) cons cell."
-  (let* ((current-time (float-time))
-         (cache-timestamp (car hy/--weather-cache))
-         (cache-loc (cadr hy/--weather-cache))
-         (cache-val (cddr hy/--weather-cache)))
-    (if (and hy/--weather-cache
-             (string= cache-loc hy-weather-location)
-             (< (- current-time cache-timestamp) 300))
-        cache-val
-      (when-let* ((buffer (hy/--fetch-url-with-timeout
-                          (format "https://search.naver.com/search.naver?where=nexearch&sm=top_hty&fbm=0&ie=utf8&query=%s%%20날씨"
-                                  (url-hexify-string hy-weather-location))
-                          3)))
-        (unwind-protect
-            (with-current-buffer buffer
-              (goto-char (point-min))
-              (when (re-search-forward "^$" nil t)
-                (let* ((dom (libxml-parse-html-region (point) (point-max)))
-                       (today-str (hy/--format-weather-inline dom))
-                       (weekly-str (hy/--format-weekly-weather dom))
-                       (result (cons today-str weekly-str)))
-                  (when (and today-str weekly-str)
-                    (setq hy/--weather-cache (cons current-time (cons hy-weather-location result)))
-                    result))))
-          (when (buffer-live-p buffer)
-            (kill-buffer buffer)))))))
+(defun hy/--get-weather-info (location callback)
+  "LOCATION의 (오늘 . 주간) 날씨를 CALLBACK에 전달. 실패 시 nil. 5분 캐시."
+  (if (and hy/--weather-cache
+           (string= (cadr hy/--weather-cache) location)
+           (< (- (float-time) (car hy/--weather-cache)) 300))
+      (funcall callback (cddr hy/--weather-cache))
+    (hy/--fetch-async
+     (format "https://search.naver.com/search.naver?where=nexearch&sm=top_hty&fbm=0&ie=utf8&query=%s%%20날씨"
+             (url-hexify-string location))
+     (lambda (buffer)
+       (let ((result
+              (and buffer
+                   (ignore-errors
+                     (with-current-buffer buffer
+                       (goto-char (point-min))
+                       (when (re-search-forward "^$" nil t)
+                         (let* ((dom (libxml-parse-html-region (point) (point-max)))
+                                (today (hy/--format-weather-inline dom))
+                                (weekly (hy/--format-weekly-weather dom)))
+                           (and today weekly (cons today weekly)))))))))
+         (when result
+           (setq hy/--weather-cache (cons (float-time) (cons location result))))
+         (funcall callback result))))))
 
 
 ;; ======================================
@@ -355,83 +389,102 @@ Returns (TODAY-WEATHER . WEEKLY-WEATHER) cons cell."
 
 
 ;; ======================================
+;;; Display Helpers
+;; ======================================
+(defun hy/--show-text (buffer text)
+  "BUFFER의 내용을 TEXT로 바꾸되 커서 위치는 유지."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (let ((pos (point))
+            (inhibit-read-only t))
+        (erase-buffer)
+        (insert text)
+        (goto-char (min pos (point-max)))
+        (dolist (win (get-buffer-window-list buffer nil t))
+          (set-window-point win (point)))))))
+
+(defun hy/--popup (name)
+  "q로 닫는 NAME 버퍼를 만들어 반환."
+  (let ((buffer (get-buffer-create name)))
+    (with-current-buffer buffer
+      (let ((map (make-sparse-keymap)))
+        (set-keymap-parent map (current-local-map))
+        (define-key map (kbd "q") #'kill-current-buffer)
+        (use-local-map map)))
+    buffer))
+
+(defun hy/--indent (prefix text)
+  "TEXT의 각 줄 앞에 PREFIX를 붙임."
+  (replace-regexp-in-string "^" prefix text))
+
+(defun hy/--quote-body (quote indent)
+  "인용문 QUOTE를 제목과 INDENT한 본문으로 정리."
+  (let ((lines (split-string quote "\n")))
+    (concat (car lines) "\n"
+            (mapconcat (lambda (line)
+                         (format "%s%s\n" indent
+                                 (if (string-prefix-p "-" line) line (concat "- " line))))
+                       (seq-remove #'string-empty-p
+                                   (mapcar #'string-trim (cdr lines)))
+                       ""))))
+
+;; ======================================
 ;;; Main Function
 ;; ======================================
+(defun hy/--today-text (data)
+  "DATA plist로 오늘 정보 화면 문자열을 만듦. 값이 `loading'이면 대기 표시."
+  (let ((i4 "    ")
+        (i8 "        ")
+        (wait "불러오는 중…")
+        (weather (plist-get data :weather))
+        (today (plist-get data :today))
+        (tomorrow (plist-get data :tomorrow)))
+    (cl-flet ((tide-section (label info)
+                (if (eq info 'loading)
+                    (format "\n%s● 조석 (%s): %s\n" i4 label wait)
+                  (format "\n%s● 조석 (%s): %s\n%s" i4 label (plist-get info :muldae)
+                          (hy/--indent i8 (plist-get info :tide))))))
+      (concat
+       i8 (plist-get data :header) "\n\n"
+       i4 (plist-get data :date)
+       (if (eq today 'loading)
+           (concat " " wait)
+         (hy/--lunar-string (plist-get today :lunar)))
+       "\n"
+       (format "%s● 날씨: %s\n" i4 (plist-get data :location))
+       (cond ((eq weather 'loading) (concat i8 wait))
+             (weather (concat i8 (car weather) "\n" (hy/--indent i8 (cdr weather))))
+             (t (concat i8 "날씨 조회 실패")))
+       (tide-section "오늘" today)
+       (tide-section "내일" tomorrow)
+       (format "\n%s● 일정\n" i4)
+       (hy/--indent i8 (plist-get data :agenda))
+       (format "\n%s● 글말: " i4)
+       (hy/--quote-body (plist-get data :quote) i8)))))
+
 (defun hy/todays-pop ()
-  "Display today's and tomorrow's info in a popup buffer."
+  "오늘과 내일의 정보를 팝업 버퍼에 표시. 네트워크 정보는 도착하는 대로 채움."
   (interactive)
-  (let* ((start-time (current-time))
-         (buffer (get-buffer-create "*Today info*"))
-         (current-date (format-time-string "● 오늘: %Y-%m-%d (%a) /"))
-         (lunar-date (hy/lunar-date-string))
-         (weather-data (hy/--get-weather-info-sync))
-         (today-weather (when weather-data (car weather-data)))
-         (weekly-weather (when weather-data (cdr weather-data)))
-         (tide-today (hy/format-tide-info 0))
-         (tide-tomorrow (hy/format-tide-info 1))
-         (agenda (hy/format-agenda-string))
-         (quote (get-random-quote-from-creading))
-         (indent-4 "    ")
-         (indent-8 "        "))
-
-    (with-current-buffer buffer
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        
-        ;; Header
-        (insert indent-8 (hy/emacs-copyright) "\n\n")
-        
-        ;; Date
-        (insert indent-4 current-date lunar-date "\n")
-        
-        ;; Weather Section
-        (when (and today-weather weekly-weather)
-          (insert (format "%s● 날씨: %s\n" indent-4 hy-weather-location))
-          (insert indent-8 today-weather "\n")
-          (insert (replace-regexp-in-string "^" indent-8 weekly-weather)))
-        
-        ;; Tide Section (Today & Tomorrow)
-        (insert (format "\n%s● 조석 (오늘): %s\n" indent-4 
-                        (substring (cdr tide-today) 2 -1)))
-        (insert (replace-regexp-in-string "^" indent-8 (car tide-today)))
-        
-        (insert (format "\n%s● 조석 (내일): %s\n" indent-4 
-                        (substring (cdr tide-tomorrow) 2 -1)))
-        (insert (replace-regexp-in-string "^" indent-8 (car tide-tomorrow)))
-        
-        ;; Agenda
-        (insert (format "\n%s● 일정\n" indent-4))
-        (insert (replace-regexp-in-string "^" indent-8 agenda))
-        
-        ;; Quote
-        (insert (format "\n%s● 글말: " indent-4))
-        (let* ((quote-lines (split-string quote "\n"))
-               (title (car quote-lines))
-               (content-lines (cdr quote-lines)))
-          (insert (format "%s\n" (or title "")))
-          (when content-lines
-            (dolist (line content-lines)
-              (let ((trimmed (string-trim line)))
-                (unless (string-empty-p trimmed)
-                  (let ((formatted-line (if (string-prefix-p "-" trimmed)
-                                            trimmed
-                                          (concat "- " trimmed))))
-                    (insert (format "%s%s\n" indent-8 formatted-line))))))))
-        
-        ;; Setup buffer
-        (goto-char (point-min))
-        (forward-line 1)
-        (beginning-of-line)
-        
-        (let ((map (make-sparse-keymap)))
-          (set-keymap-parent map (current-local-map))
-	  (define-key map (kbd "q") #'kill-current-buffer)
-          (use-local-map map))))
-
-    (message "Today's info loaded in %.2f seconds"
-             (float-time (time-subtract (current-time) start-time)))
-    
-    (switch-to-buffer buffer)))
+  (let* ((location hy-weather-location)
+         (data (list :header (hy/emacs-copyright)
+                     :date (format-time-string "● 오늘: %Y-%m-%d (%a) /")
+                     :location location
+                     :agenda (hy/format-agenda-string)
+                     :quote (get-random-quote-from-creading)
+                     :weather 'loading
+                     :today 'loading
+                     :tomorrow 'loading))
+         (buffer (hy/--popup "*Today info*")))
+    (cl-flet ((update (key value)
+                (plist-put data key value)
+                (hy/--show-text buffer (hy/--today-text data))))
+      (hy/--show-text buffer (hy/--today-text data))
+      (switch-to-buffer buffer)
+      (goto-char (point-min))
+      (forward-line 1)
+      (hy/--get-weather-info location (lambda (r) (update :weather r)))
+      (hy/format-tide-info 0 (lambda (r) (update :today r)))
+      (hy/format-tide-info 1 (lambda (r) (update :tomorrow r))))))
 
 
 ;; ======================================
@@ -440,31 +493,33 @@ Returns (TODAY-WEATHER . WEEKLY-WEATHER) cons cell."
 (defun hy/show-lunar-date ()
   "음력 날짜와 물때를 미니버퍼에 표시합니다."
   (interactive)
-  (let* ((tide-info (hy/format-tide-info 0))
-         (lunar-str (hy/lunar-date-string))
-         (muldae-str (cdr tide-info)))
-    (message "%s %s" lunar-str muldae-str)))
+  (message "음력 조회 중…")
+  (hy/format-tide-info
+   0 (lambda (info)
+       (message "%s (%s)"
+                (hy/--lunar-string (plist-get info :lunar))
+                (plist-get info :muldae)))))
 
 
 (defun hy/show-tide-info ()
   "오늘과 내일의 조석 정보를 별도 버퍼에 표시합니다."
   (interactive)
-  (let* ((tide-today (hy/format-tide-info 0))
-         (tide-tomorrow (hy/format-tide-info 1))
-         (buffer (get-buffer-create "*Tide Info*")))
-    (with-current-buffer buffer
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (insert (format "● 조석 (오늘): %s\n" (substring (cdr tide-today) 2 -1)))
-        (insert (car tide-today))
-        (insert (format "\n\n● 조석 (내일): %s\n" (substring (cdr tide-tomorrow) 2 -1)))
-        (insert (car tide-tomorrow))
-        (goto-char (point-min))
-        (let ((map (make-sparse-keymap)))
-          (set-keymap-parent map (current-local-map))
-	  (define-key map (kbd "q") #'kill-current-buffer)
-          (use-local-map map))))
-    (switch-to-buffer buffer)))
+  (let ((buffer (hy/--popup "*Tide Info*"))
+        (days (list :today nil :tomorrow nil)))
+    (cl-labels
+        ((section (label info)
+           (if info
+               (format "● 조석 (%s): %s\n%s" label
+                       (plist-get info :muldae) (plist-get info :tide))
+             (format "● 조석 (%s): 불러오는 중…" label)))
+         (render ()
+           (hy/--show-text buffer
+                           (concat (section "오늘" (plist-get days :today)) "\n\n"
+                                   (section "내일" (plist-get days :tomorrow))))))
+      (render)
+      (switch-to-buffer buffer)
+      (hy/format-tide-info 0 (lambda (r) (plist-put days :today r) (render)))
+      (hy/format-tide-info 1 (lambda (r) (plist-put days :tomorrow r) (render))))))
 
 
 (defun hy/show-random-quote ()
@@ -500,33 +555,29 @@ Returns (TODAY-WEATHER . WEEKLY-WEATHER) cons cell."
 (defun hy/show-weather (&optional location)
   "날씨 정보를 별도 버퍼에 표시.
    하단 미니버퍼에서 도양읍과 북부동 중 선택."
-  (interactive 
-   (list (completing-read "지역 선택 (기본 도양읍): " 
+  (interactive
+   (list (completing-read "지역 선택 (기본 도양읍): "
                           '("도양읍" "북부동") nil t nil nil "도양읍")))
   ;; 사용자가 선택한 지역을 실시간 반영
-  (setq hy-weather-location location)
-  (let* ((weather-data (hy/--get-weather-info-sync))
-         (buffer (get-buffer-create "*Weather Info*")))
-    (if (not weather-data)
-        (message "날씨 정보를 가져오지 못했습니다.")
-      (with-current-buffer buffer
-        (let ((inhibit-read-only t))
-          (erase-buffer)
-          (insert (format "● 날씨: %s\n\n" hy-weather-location))
-          (insert (format "  %s\n" (car weather-data)))
-          (insert "\n")
-          (insert (replace-regexp-in-string "^" "  " (cdr weather-data)))
-          (insert "\n")
-          (goto-char (point-min))
-          (let ((map (make-sparse-keymap)))
-            (set-keymap-parent map (current-local-map))
-	    (define-key map (kbd "q") #'kill-current-buffer)
-            (define-key map (kbd "r")
-              (lambda () (interactive)
-                (setq hy/--weather-cache nil)
-                (hy/show-weather hy-weather-location)))
-            (use-local-map map))))
-      (switch-to-buffer buffer))))
+  (setq hy-weather-location (or location hy-weather-location))
+  (let ((loc hy-weather-location)
+        (buffer (hy/--popup "*Weather Info*")))
+    (with-current-buffer buffer
+      (local-set-key (kbd "r")
+                     (lambda () (interactive)
+                       (setq hy/--weather-cache nil)
+                       (hy/show-weather hy-weather-location))))
+    (hy/--show-text buffer (format "● 날씨: %s\n\n  불러오는 중…\n" loc))
+    (switch-to-buffer buffer)
+    (hy/--get-weather-info
+     loc
+     (lambda (data)
+       (hy/--show-text
+        buffer
+        (format "● 날씨: %s\n\n%s\n" loc
+                (if data
+                    (concat "  " (car data) "\n\n" (hy/--indent "  " (cdr data)))
+                  "  날씨 정보를 가져오지 못했습니다.")))))))
 
 ;; 데이터 호환성을 위한 캐시 초기화
 (setq hy/--weather-cache nil)
