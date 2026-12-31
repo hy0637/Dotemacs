@@ -2,6 +2,7 @@
 
 ;; consult·ucs-normalize는 검색할 때 로드 (시작 속도)
 (autoload 'consult-ripgrep "consult" nil t)
+(autoload 'consult-line "consult" nil t)
 
 
 ;; ======================================
@@ -9,7 +10,8 @@
 ;; ======================================
 
 (defvar hy/search-engines
-  '(("macOS Dictionary" . dict)
+  '(("Current Buffer" . buffer)
+    ("macOS Dictionary" . dict)
     ("Naver" .  "https://search.naver.com/search.naver?query=%s")
     ("Naver Hanja" . "https://hanja.dict.naver.com/#/search?range=all&query=%s")
     ("Google" . "https://www.google.com/search?q=%s")
@@ -22,7 +24,7 @@
     ("PDF Files"      . "~/Dropbox/Docs/pdf/") 
     ("Notes/Person"   . "~/Dropbox/Docs/Person/")
     ("Denote"         . "~/Dropbox/Docs/org/denote/")
-    ("Emacs Config"   . "~/Project/Dotemacs/"))
+    ("Emacs Config"   . "~/Dropbox/Project/Dotemacs/"))
   "List of local directories for ripgrep search.")
 
 
@@ -149,6 +151,10 @@ Select between Web engines or Local paths for the given QUERY."
     (if (string-empty-p search-term)
         (message "검색어가 입력되지 않았습니다.")
       (cond
+       ;; 현재 버퍼: 검색어를 채운 채 consult-line 실행
+       ((and web-config (eq (cdr web-config) 'buffer))
+        (consult-line search-term))
+
        ;; CASE 1: Filename Search (fd 기반 NFD-safe)
        ((and web-config (eq (cdr web-config) 'filename))
         (hy/fd-filename-search search-term))
@@ -189,12 +195,13 @@ Select between Web engines or Local paths for the given QUERY."
 (defun hy/search-dwim ()
   "검색 대기 모드 (C-c s)
 
+   [b]     현재 버퍼 검색 (consult-line)
    [u / s] 통합 검색 (웹/로컬)
    [f / n] 파일명 검색 (fd)
    [p / r] PDF 본문 검색 (rga + Skim)
    [d]     macOS 사전 검색"
   (interactive)
-  (message "검색 모드: [u/s]통합검색 | [f/n]파일명 | [p/r]PDF본문 | [d]사전 (종료: 다른키)")
+  (message "검색 모드: [b]현재버퍼 | [u/s]통합검색 | [f/n]파일명 | [p/r]PDF본문 | [d]사전 (종료: 다른키)")
   (set-transient-map
    (let ((map (make-sparse-keymap)))
      ;; 1. 통합 검색 (Unified Search)
@@ -208,6 +215,9 @@ Select between Web engines or Local paths for the given QUERY."
      ;; 3. PDF 본문 검색 (RGA + Skim)
      (define-key map (kbd "p") #'hy/rga-skim-search)
      (define-key map (kbd "r") #'hy/rga-skim-search)
+
+     ;; 현재 버퍼 검색
+     (define-key map (kbd "b") #'consult-line)
 
      ;; 4. macOS 사전 단독 검색
      (define-key map (kbd "d") (lambda () 

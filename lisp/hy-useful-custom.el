@@ -8,20 +8,22 @@
 
 
 ;;; ###autoload
-;; (defun hy-today-stamp ()
-;;   "Prompt for a date format and insert it at point."
-;;   (interactive)
-;;   (let* ((formats `(("ISO (YYYY-MM-DD)"       . "%Y-%m-%d")
-;;                     ("Dot (YYYY.MM.DD)"       . "%Y.%m.%d")
-;;                     ("DateTime (ISO + Time)"  . "%Y-%m-%d %R")
-;;                     ("Weekday (ISO + Day)"    . ,(lambda () 
-;;                                                    (format-time-string "%Y-%m-%d %A")))))
-;;          (choice (completing-read "Select date format: " (mapcar #'car formats) nil t))
-;;          (action (cdr (assoc choice formats))))
-;;     (when action
-;;       (if (functionp action)
-;;           (insert (funcall action))
-;;         (insert (format-time-string action))))))
+(defun hy/insert-today ()
+  "Prompt for a date format and insert it at point."
+  (interactive)
+  (let* ((formats `(("ISO (YYYY-MM-DD)"       . "%Y-%m-%d")
+                    ("Dot (YYYY.MM.DD)"       . "%Y.%m.%d")
+                    ("DateTime (ISO + Time)"  . "%Y-%m-%d %R")
+                    ("Weekday (ISO + Day)"    . ,(lambda () 
+                                                   (format-time-string "%Y-%m-%d %A")))))
+         (choice (completing-read "Select date format: " (mapcar #'car formats) nil t))
+         (action (cdr (assoc choice formats))))
+    (when action
+      (if (functionp action)
+          (insert (funcall action))
+        (insert (format-time-string action))))))
+
+ (keymap-global-set "C-c d" #'hy/insert-today)
 
 
 ;;; ###autoload

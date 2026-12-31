@@ -46,12 +46,12 @@
 ;; 저장소 설정은 package.el을 실제로 쓸 때만 적용
 (with-eval-after-load 'package
   (setq package-archives
-      '(("gnu-elpa" . "https://elpa.gnu.org/packages/")
-        ("nongnu"   . "https://elpa.nongnu.org/nongnu/")
+      '(("gnu-elpa"     . "https://elpa.gnu.org/packages/")
+        ("nongnu"       . "https://elpa.nongnu.org/nongnu/")
         ("melpa-stable" . "https://stable.melpa.org/packages/"))
       package-archive-priorities
-      '(("nongnu"   . 20)
-        ("gnu-elpa" . 10)
+      '(("nongnu"       . 20)
+        ("gnu-elpa"     . 10)
         ("melpa-stable" . 5))))
 
 ;; use-package
@@ -209,7 +209,7 @@
   (column-number-mode t)
   
   ;; 시각 효과, 가독성
-  (line-spacing 0.2)
+  (line-spacing '(0.1 . 0.1))   ; ver31.1
   (text-scale-mode-step 1.02)
   (frame-resize-pixelwise t)
   
@@ -592,4 +592,3 @@
 ;;         (server-force-delete)
 ;;         (message "🛑 Emacs 서버가 안전하게 종료되었습니다."))
 ;;     (message "ℹ️ 현재 실행 중인 Emacs 서버가 없습니다.")))
-
