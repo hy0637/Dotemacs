@@ -23,7 +23,7 @@
           (insert (funcall action))
         (insert (format-time-string action))))))
 
- (keymap-global-set "C-c d" #'hy/insert-today)
+ ;; (keymap-global-set "C-c d" #'hy/insert-today)
 
 
 ;;; ###autoload

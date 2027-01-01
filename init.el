@@ -255,13 +255,12 @@
 (use-package time
   :ensure nil
   :custom
-  (display-time-24hr-format t)      ; 24-hour system
+  (display-time-24hr-format t)            ; 24-hour system
   (display-time-format "%m월 %d일(%a)%H:%M")
-  ;; (display-time-format "%Y-%m-%d (%a) %H:%M")
   (display-time-day-and-date t)
-  (display-time-load-average nil)   ; mode-line-misc-info average nil
+  (display-time-default-load-average nil) ; mode-line-misc-info average nil
   :config
-  (display-time-mode 1))            ; 형식 설정 후 한 번만 켜기
+  (display-time-mode 1))                  ; 형식 설정 후 한 번만 켜기
 
 
 ;; =======================================
@@ -393,9 +392,9 @@
   :demand t
   :init
   (ef-themes-take-over-modus-themes-mode 1)
-  ;; :bind
-  ;; (("<f5>"   . modus-themes-rotate)
-  ;;  ("C-<f5>" . modus-themes-select))
+  :bind
+  (("<f5>"   . modus-themes-rotate)
+   ("C-<f5>" . modus-themes-select))
   :config
   (setq modus-themes-mixed-fonts t
         modus-themes-italic-constructs t)
